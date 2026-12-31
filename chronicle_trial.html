@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Chronicle: Trial</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111827;color:#f4ead7;font:15px system-ui,Arial;overflow:hidden;touch-action:none}
+#game{display:block;width:100vw;height:100dvh;background:#243b2b}
+#hud{position:fixed;top:8px;left:8px;right:8px;display:flex;gap:8px;align-items:flex-start;pointer-events:none}
+.panel{background:#101820dd;border:1px solid #a98b55;border-radius:9px;padding:8px 10px;box-shadow:0 2px 8px #0008}
+#stats{min-width:158px;font-size:12px;line-height:1.5}#stats b{color:#f3cf83}
+.bar{height:8px;background:#382d2d;border-radius:8px;overflow:hidden;margin:3px 0 5px}.fill{height:100%;width:100%;background:#b83c35}
+#info{flex:1;text-align:right;font-size:12px}
+#bottom{position:fixed;left:0;right:0;bottom:10px;display:flex;justify-content:space-between;align-items:end;padding:0 14px;pointer-events:none}
+#pad{display:grid;grid-template-columns:44px 44px 44px;grid-template-rows:40px 40px 40px;gap:3px;pointer-events:auto}
+.ctrl,.action{border:1px solid #d0b477;background:#18202ddd;color:#fff;border-radius:10px;font-weight:700;font-size:18px;touch-action:none}
+.ctrl:active,.action:active{background:#806331}
+#pad .up{grid-column:2;grid-row:1}#pad .left{grid-column:1;grid-row:2}#pad .down{grid-column:2;grid-row:2}#pad .right{grid-column:3;grid-row:2}
+#actions{display:flex;gap:9px;pointer-events:auto;align-items:end}.action{width:66px;height:66px;border-radius:50%;font-size:12px;background:#4b281fdd}
+#log{position:fixed;left:8px;bottom:145px;max-width:70%;font-size:11px;color:#f8dfaa;text-shadow:1px 1px #000;pointer-events:none}
+#hint{position:fixed;top:95px;left:50%;transform:translateX(-50%);background:#101820cc;padding:5px 10px;border-radius:8px;font-size:11px;white-space:nowrap}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="panel" id="stats"><b>Новичок · Ур. 1</b><div>HP <span id="hpnum">100/100</span></div><div class="bar"><div class="fill" id="hpbar"></div></div><div>EXP <span id="expnum">0/30</span></div><div class="bar"><div class="fill" id="expbar" style="background:#c6a34b;width:0%"></div></div><div>Аденa: <span id="adena">0</span></div></div>
+ <div class="panel" id="info"><b>Talking Island</b><br><span id="target">Цель: нет</span><br><span id="zone">Лес новичков</span></div>
+</div>
+<div id="hint">Исследуй лес · подойди к слизню и нажми «Атака»</div>
+<div id="log">Добро пожаловать в мир Chronicle!</div>
+<div id="bottom">
+ <div id="pad">
+  <button class="ctrl up" data-dir="up">▲</button><button class="ctrl left" data-dir="left">◀</button><button class="ctrl down" data-dir="down">▼</button><button class="ctrl right" data-dir="right">▶</button>
+ </div>
+ <div id="actions"><button class="action" id="attack">АТАКА</button><button class="action" id="potion">ЗЕЛЬЕ<br>×3</button></div>
+</div>
+<script>
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+let W=0,H=0,scale=1;
+function resize(){W=innerWidth;H=innerHeight;c.width=W*devicePixelRatio;c.height=H*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}addEventListener('resize',resize);resize();
+const world={w:1800,h:1300};
+const player={x:880,y:650,hp:100,max:100,lv:1,exp:0,adena:0,potions:3,dir:'down',attack:0,hit:0};
+let mobs=[],keys={},target=null,logTimer=0;
+const rand=(a,b)=>a+Math.random()*(b-a);
+function spawn(type,x,y){mobs.push({type,x,y,hp:type==='wolf'?42:25,max:type==='wolf'?42:25,alive:true,cd:rand(.2,1),wander:rand(0,6),seed:rand(0,10)})}
+for(let i=0;i<19;i++)spawn(i%5===0?'wolf':'slime',rand(180,1620),rand(150,1150));
+const trees=Array.from({length:120},()=>({x:rand(30,1770),y:rand(30,1270),r:rand(12,23)}));
+const rocks=Array.from({length:35},()=>({x:rand(40,1760),y:rand(40,1260),r:rand(5,12)}));
+function say(t){document.getElementById('log').textContent=t;logTimer=3}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function update(dt){
+ let dx=0,dy=0;if(keys.left)dx--;if(keys.right)dx++;if(keys.up)dy--;if(keys.down)dy++;
+ if(dx||dy){let n=Math.hypot(dx,dy);player.x+=dx/n*155*dt;player.y+=dy/n*155*dt;player.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up')}
+ player.x=clamp(player.x,25,world.w-25);player.y=clamp(player.y,25,world.h-25);
+ player.attack=Math.max(0,player.attack-dt);player.hit=Math.max(0,player.hit-dt);
+ for(const m of mobs){if(!m.alive)continue;m.cd-=dt;m.wander-=dt;let d=Math.hypot(player.x-m.x,player.y-m.y);
+  if(d<185){let a=Math.atan2(player.y-m.y,player.x-m.x);if(d>32){m.x+=Math.cos(a)*38*dt;m.y+=Math.sin(a)*38*dt}else if(m.cd<=0){player.hp-=m.type==='wolf'?9:5;player.hit=.18;m.cd=1.2;say(m.type==='wolf'?'Волк кусает тебя!':'Слизень атакует!')}}
+  else if(m.wander<=0){m.vx=rand(-1,1);m.vy=rand(-1,1);m.wander=rand(1,3)}
+  else if(m.vx!==undefined){m.x+=m.vx*13*dt;m.y+=m.vy*13*dt}
+ }
+ player.hp=clamp(player.hp,0,player.max);
+ if(player.hp<=0){player.hp=1;say('Ты пал в бою. Возродился у деревни.');player.x=880;player.y=650;player.hp=55}
+ if(logTimer>0)logTimer-=dt;
+ updateHud();
+}
+function attack(){if(player.attack>0)return;player.attack=.55;let near=mobs.filter(m=>m.alive&&Math.hypot(player.x-m.x,player.y-m.y)<78).sort((a,b)=>Math.hypot(player.x-a.x,player.y-a.y)-Math.hypot(player.x-b.x,player.y-b.y))[0];
+ if(!near){say('Нет цели рядом. Подойди ближе.');return}target=near;let dmg=rand(10,17)|0;near.hp-=dmg;say('Ты наносишь '+dmg+' урона: '+(near.type==='wolf'?'Волк':'Слизень')+'.');
+ if(near.hp<=0){near.alive=false;let coin=near.type==='wolf'?rand(8,16)|0:rand(2,7)|0;player.adena+=coin;player.exp+=near.type==='wolf'?18:12;say('Победа! +'+coin+' адены, опыт получен.');target=null;if(player.exp>=30){player.exp-=30;player.lv++;player.max+=12;player.hp=player.max;say('Новый уровень! Теперь '+player.lv+' уровень.')} }
+}
+function updateHud(){document.getElementById('hpnum').textContent=Math.ceil(player.hp)+'/'+player.max;document.getElementById('hpbar').style.width=player.hp/player.max*100+'%';document.getElementById('expnum').textContent=player.exp+'/30';document.getElementById('expbar').style.width=player.exp/30*100+'%';document.getElementById('adena').textContent=player.adena;document.querySelector('#stats b').textContent='Новичок · Ур. '+player.lv;document.getElementById('target').textContent='Цель: '+(target&&target.alive?(target.type==='wolf'?'Волк':'Слизень')+' ('+Math.max(0,target.hp)+' HP)':'нет')}
+function draw(){
+ ctx.clearRect(0,0,W,H);let camX=clamp(player.x-W/2,0,world.w-W),camY=clamp(player.y-H/2,0,world.h-H);
+ ctx.save();ctx.translate(-camX,-camY);
+ ctx.fillStyle='#355b3b';ctx.fillRect(0,0,world.w,world.h);
+ // paths
+ ctx.strokeStyle='#9a8051';ctx.lineWidth=65;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(870,650);ctx.bezierCurveTo(780,520,970,390,900,220);ctx.stroke();
+ ctx.fillStyle='#4b6041';ctx.fillRect(790,580,180,135);
+ for(const t of trees){ctx.fillStyle='#24452c';ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#527747';ctx.beginPath();ctx.arc(t.x-4,t.y-5,t.r*.62,0,Math.PI*2);ctx.fill();ctx.fillStyle='#65452b';ctx.fillRect(t.x-3,t.y+t.r*.45,6,12)}
+ for(const r of rocks){ctx.fillStyle='#68736b';ctx.beginPath();ctx.ellipse(r.x,r.y,r.r*1.3,r.r,0,0,Math.PI*2);ctx.fill()}
+ // village building
+ ctx.fillStyle='#8a5d38';ctx.fillRect(825,565,95,70);ctx.fillStyle='#593b2b';ctx.beginPath();ctx.moveTo(812,568);ctx.lineTo(872,520);ctx.lineTo(934,568);ctx.fill();ctx.fillStyle='#d6bd83';ctx.fillRect(858,595,22,40);
+ for(const m of mobs){if(!m.alive)continue;ctx.fillStyle='#0005';ctx.beginPath();ctx.ellipse(m.x,m.y+12,17,7,0,0,7);ctx.fill();ctx.fillStyle=m.type==='wolf'?'#817b72':'#79b8a1';ctx.beginPath();if(m.type==='wolf'){ctx.ellipse(m.x,m.y,18,11,0,0,7);ctx.moveTo(m.x+8,m.y-5);ctx.lineTo(m.x+18,m.y-17);ctx.lineTo(m.x+19,m.y-3);ctx.fill()}else{ctx.arc(m.x,m.y,14,0,7);ctx.fill()}ctx.fillStyle='#241e1a';ctx.beginPath();ctx.arc(m.x+5,m.y-3,2,0,7);ctx.fill();ctx.fillStyle='#251b18';ctx.fillRect(m.x-17,m.y-25,34,4);ctx.fillStyle='#bd4b3d';ctx.fillRect(m.x-17,m.y-25,34*m.hp/m.max,4)}
+ // player
+ ctx.fillStyle='#0006';ctx.beginPath();ctx.ellipse(player.x,player.y+15,15,7,0,0,7);ctx.fill();ctx.fillStyle=player.hit?'#ff7777':'#d8c49a';ctx.beginPath();ctx.arc(player.x,player.y-7,9,0,7);ctx.fill();ctx.fillStyle='#355b83';ctx.fillRect(player.x-9,player.y+1,18,19);ctx.fillStyle='#d7d1c4';ctx.fillRect(player.x+(player.dir==='left'?-15:player.dir==='right'?9:7),player.y+4,5,15);
+ ctx.restore();
+}
+let last=performance.now();function loop(now){let dt=Math.min(.04,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+document.querySelectorAll('[data-dir]').forEach(b=>{let d=b.dataset.dir;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[d]=true;b.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>keys[d]=false))});
+addEventListener('keydown',e=>{let map={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right', ' ':'attack'};let k=map[e.key];if(k==='attack')attack();else if(k)keys[k]=true});addEventListener('keyup',e=>{let map={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right'};if(map[e.key])keys[map[e.key]]=false});
+document.getElementById('attack').addEventListener('pointerdown',e=>{e.preventDefault();attack()});
+document.getElementById('potion').addEventListener('pointerdown',e=>{e.preventDefault();if(player.potions&&player.hp<player.max){player.potions--;player.hp=clamp(player.hp+45,0,player.max);document.getElementById('potion').innerHTML='ЗЕЛЬЕ<br>×'+player.potions;say('Ты выпил зелье лечения.')}else say(player.potions?'Здоровье уже полное.':'Зелий больше нет.')});
+</script>
+</body></html>
